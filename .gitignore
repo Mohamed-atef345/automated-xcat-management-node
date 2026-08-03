@@ -1,0 +1,37 @@
+# Vagrant runtime state
+.vagrant/
+*.box
+
+# Ansible runtime files
+*.retry
+.ansible/
+facts_cache/
+
+# Logs and temporary files
+*.log
+*.tmp
+*.swp
+*.swo
+*~
+
+# Secrets and private keys
+*.pem
+*.key
+*.p12
+*.pfx
+*.vault-password
+.vault_pass
+keys/*
+!keys/*.pub
+
+# Python cache files
+__pycache__/
+*.py[cod]
+
+# Editor settings
+.idea/
+.vscode/
+
+# Operating-system files
+.DS_Store
+Thumbs.db

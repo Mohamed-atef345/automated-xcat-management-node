@@ -1,0 +1,6 @@
+- name: install xcat required packages
+  ansible.builtin.apt:
+    name: "{{ xcat_packages}}"
+    state: present
+    update_cache: yes
+  become: true

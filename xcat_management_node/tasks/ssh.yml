@@ -1,0 +1,7 @@
+---
+- name: Add administrative SSH public key
+  ansible.posix.authorized_key:
+    user: "{{ ssh_admin_user }}"
+    state: present
+    key: "{{ lookup('ansible.builtin.file', ssh_public_key_file) }}"
+    manage_dir: true

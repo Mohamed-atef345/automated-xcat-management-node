@@ -1,0 +1,102 @@
+#SPDX-License-Identifier: MIT-0
+---
+# vars file for xcat_management_node
+hostname: xcatmn.cluster.local
+ansible_user: xcatmn
+ansible_ssh_public_key: xcatmn_ansible
+xcat_netplan_file: /etc/netplan/60-xcat-pxe.yaml
+xcat_pxe_interface: xcatpxe
+xcat_pxe_mac: "52:54:00:10:00:01"
+xcat_pxe_address: 10.10.0.1
+xcat_pxe_prefix: 24
+xcat_pxe_network: 10.10.0.0
+xcat_pxe_netmask: 255.255.255.0
+xcat_network_object: 10_10_0_0-255_255_255_0
+xcat_dynamic_range_start: 10.10.0.100
+xcat_dynamic_range_end: 10.10.0.150
+xcat_dhcp_omapi_algorithm: hmac-sha256
+xcat_dhcp_omapi_key_name: xcat_key
+xcat_packages:
+  - software-properties-common
+  - git
+  - build-essential
+  - binutils
+  - fakeroot
+  - dpkg-dev
+  - devscripts
+  - debhelper
+  - quilt
+  - reprepro
+  - curl
+  - wget
+  - ca-certificates
+  - gnupg
+  - rsync
+  - bzip2
+  - cpio
+  - rpm2cpio
+  - perl
+  - python3
+  - openssl
+  - locales
+  - busybox-static
+  - debootstrap
+  - libaio1
+  - libsoap-lite-perl
+  - libdbi-perl
+  - libdbd-sqlite3-perl
+  - libsys-syslog-perl
+  - libio-socket-ssl-perl
+  - libxml-simple-perl
+  - libxml-libxml-perl
+  - libxml-parser-perl
+  - libexpect-perl
+  - libnet-dns-perl
+  - libnet-telnet-perl
+  - libsnmp-perl
+  - libdigest-sha-perl
+  - libcrypt-rijndael-perl
+  - libcrypt-cbc-perl
+  - libjson-perl
+  - libnet-https-nb-perl
+  - libhttp-async-perl
+  - libsort-versions-perl
+  - apache2
+  - nfs-kernel-server
+  - isc-dhcp-server
+  - tftpd-hpa
+  - tftp-hpa
+  - bind9
+  - chrony
+  - rsyslog
+  - make
+  - tar
+  - gzip
+  - ksh
+  - iproute2
+  - net-tools
+  - iputils-ping
+  - openssh-client
+  - openssh-server
+  - ufw
+
+
+xcat_version: "2.18.0"
+xcat_root: /opt/xcat
+xcat_source_repository: https://github.com/xcat2/xcat-core.git
+xcat_source_root: /opt/xcat-source
+xcat_source_dir: /opt/xcat-source/xcat-core
+xcat_build_root: /opt/xcat-build
+xcat_stage_root: /opt/xcat-stage
+xcat_download_dir: /opt/xcat-downloads
+
+xcat_management_shortname: xcatmn
+xcat_domain: cluster.local
+xcat_system_username: root
+xcat_system_password: cluster
+
+xcat_dependency_url: https://xcat.org/files/xcat/repos/yum/xcat-dep
+xcat_xnba_rpm_name: xnba-undi-1.21.1-1.noarch.rpm
+xcat_syslinux_rpm_name: syslinux-xcat-3.86-2.noarch.rpm
+xcat_xnba_rpm_url: "{{ xcat_dependency_url }}/{{ xcat_xnba_rpm_name }}"
+xcat_syslinux_rpm_url: "{{ xcat_dependency_url }}/{{ xcat_syslinux_rpm_name }}"

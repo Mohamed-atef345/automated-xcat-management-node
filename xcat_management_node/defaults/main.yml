@@ -1,0 +1,5 @@
+#SPDX-License-Identifier: MIT-0
+---
+# defaults file for xcat_management_node
+ssh_admin_user: "{{ ansible_user }}"
+ssh_public_key_file: "/home/{{ ansible_user }}/keys/{{ ansible_ssh_public_key }}.pub"

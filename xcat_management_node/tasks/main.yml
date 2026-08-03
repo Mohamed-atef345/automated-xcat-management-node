@@ -1,0 +1,23 @@
+#SPDX-License-Identifier: MIT-0
+---
+# tasks file for xcat_management_node
+- name: Configure hostname
+  ansible.builtin.import_tasks: hostname.yml
+
+- name: Configure network
+  ansible.builtin.import_tasks: network.yml
+
+- name: Apply network configuration before installing xCAT
+  ansible.builtin.meta: flush_handlers
+
+- name: Install packages
+  ansible.builtin.import_tasks: packages.yml
+
+- name: Configure SSH
+  ansible.builtin.import_tasks: ssh.yml
+
+- name: Configure firewall
+  ansible.builtin.import_tasks: firewall.yml
+
+- name: Install xCAT
+  ansible.builtin.import_tasks: xcat.yml

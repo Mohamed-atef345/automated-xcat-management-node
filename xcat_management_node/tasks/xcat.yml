@@ -1,0 +1,493 @@
+---
+- name: Create xCAT working directories
+  ansible.builtin.file:
+    path: "{{ item }}"
+    state: directory
+    owner: root
+    group: root
+    mode: "0755"
+  loop:
+    - "{{ xcat_source_root }}"
+    - "{{ xcat_build_root }}"
+    - "{{ xcat_stage_root }}"
+    - "{{ xcat_download_dir }}"
+
+- name: Clone the xCAT source release
+  ansible.builtin.git:
+    repo: "{{ xcat_source_repository }}"
+    dest: "{{ xcat_source_dir }}"
+    version: "{{ xcat_version }}"
+    depth: 1
+    update: false
+
+- name: Build xCAT only for Ubuntu amd64
+  ansible.builtin.replace:
+    path: "{{ xcat_source_dir }}/build-ubunturepo"
+    regexp: 'target_archs=(?:\(|")amd64 ppc64el(?:\)|")'
+    replace: 'target_archs=(amd64)'
+
+- name: Create the xCAT source-build marker
+  ansible.builtin.copy:
+    dest: /tmp/xcat-gitup
+    owner: root
+    group: root
+    mode: "0644"
+    content: "Build xCAT {{ xcat_version }} from source\n"
+
+- name: Build the xCAT Ubuntu packages
+  ansible.builtin.command:
+    cmd: ./build-ubunturepo -c
+    chdir: "{{ xcat_source_dir }}"
+    creates: "{{ xcat_build_root }}/.xcat-{{ xcat_version }}-built"
+  environment:
+    DISTS: jammy
+    BUILDALL: "1"
+    GPGSIGN: "0"
+    UP: "0"
+    DEST: "{{ xcat_build_root }}"
+    GITUP: /tmp/xcat-gitup
+
+- name: Record the completed xCAT build
+  ansible.builtin.file:
+    path: "{{ xcat_build_root }}/.xcat-{{ xcat_version }}-built"
+    state: touch
+    owner: root
+    group: root
+    mode: "0644"
+    access_time: preserve
+    modification_time: preserve
+
+- name: Find the built xCAT packages
+  ansible.builtin.find:
+    paths: "{{ xcat_build_root }}"
+    recurse: true
+    file_type: file
+    patterns:
+      - "perl-xcat_*_all.deb"
+      - "xcat-client_*_all.deb"
+      - "xcat-server_*_all.deb"
+      - "xcat_[0-9]*_amd64.deb"
+      - "xcat-probe_*_all.deb"
+  register: xcat_built_packages
+
+- name: Recreate the xCAT staging directory
+  ansible.builtin.file:
+    path: "{{ xcat_stage_root }}"
+    state: absent
+
+- name: Create safe xCAT staging directories
+  ansible.builtin.file:
+    path: "{{ xcat_stage_root }}/{{ item }}"
+    state: directory
+    owner: root
+    group: root
+    mode: "0755"
+  loop:
+    - opt
+    - etc
+    - usr
+    - install
+
+- name: Extract the built xCAT packages
+  ansible.builtin.command:
+    argv:
+      - dpkg-deb
+      - -x
+      - "{{ item.path }}"
+      - "{{ xcat_stage_root }}"
+  loop: "{{ xcat_built_packages.files }}"
+  loop_control:
+    label: "{{ item.path | basename }}"
+
+- name: Install the safe xCAT files
+  ansible.builtin.command:
+    argv:
+      - rsync
+      - -a
+      - "{{ xcat_stage_root }}/{{ item }}/"
+      - "/{{ item }}/"
+  loop:
+    - opt
+    - etc
+    - usr
+    - install
+
+- name: Add static DHCP reservation lookup support
+  ansible.builtin.blockinfile:
+    path: "{{ xcat_root }}/lib/perl/xCAT_plugin/dhcp.pm"
+    insertbefore: '^sub listnode'
+    marker: "# {mark} ANSIBLE MANAGED STATIC DHCP QUERY"
+    block: |
+      sub _query_isc_static_host
+      {
+          my $node = shift;
+          my ($ipaddr, $hwaddr);
+          my $inside = 0;
+
+          open(my $fh, '<', $dhcpconffile) or return;
+          while (my $line = <$fh>) {
+              if ($line =~ /^#xCAT host declaration for \Q$node\E\b.* start$/) {
+                  $inside = 1;
+                  next;
+              }
+              next unless $inside;
+              last if $line =~ /^#xCAT host declaration for \Q$node\E\b.* end$/;
+              $hwaddr = $1 if $line =~ /^\s*hardware ethernet\s+([^;]+);/;
+              $ipaddr = $1 if $line =~ /^\s*fixed-address\s+([^;]+);/;
+          }
+          close($fh);
+
+          return unless $ipaddr && $hwaddr;
+          return ($node, "ip-address = $ipaddr", "hardware-address = $hwaddr");
+      }
+
+- name: Use static DHCP lookup on Ubuntu
+  ansible.builtin.replace:
+    path: "{{ xcat_root }}/lib/perl/xCAT_plugin/dhcp.pm"
+    regexp: |-
+      (sub listnode\n\{\n    my \$node     = shift;\n    my \$callback = shift;\n    my \$rsp;\n)
+    replace: |-
+      \1
+          if (_isc_static_host_fallback()) {
+              my ($nname, $ipaddr, $hwaddr) = _query_isc_static_host($node);
+              if ($ipaddr) {
+                  push @{ $rsp->{data} }, "$nname: $ipaddr, $hwaddr";
+                  xCAT::MsgUtils->message("I", $rsp, $callback);
+              }
+              return;
+          }
+
+- name: Find the xcatd service unit
+  ansible.builtin.find:
+    paths: "{{ xcat_stage_root }}"
+    patterns: xcatd.service
+    recurse: true
+    file_type: file
+  register: xcatd_service_units
+
+- name: Install the xcatd service unit
+  ansible.builtin.copy:
+    src: "{{ (xcatd_service_units.files | first).path }}"
+    dest: /usr/lib/systemd/system/xcatd.service
+    remote_src: true
+    owner: root
+    group: root
+    mode: "0644"
+
+- name: Create the xCAT system group
+  ansible.builtin.group:
+    name: xcat
+    system: true
+    state: present
+
+- name: Create xCAT runtime and provisioning directories
+  ansible.builtin.file:
+    path: "{{ item }}"
+    state: directory
+    owner: root
+    group: root
+    mode: "0755"
+  loop:
+    - /etc/xcat
+    - /var/run/xcat
+    - /var/log/xcat
+    - /var/log/consoles
+    - /install
+    - /install/postscripts
+    - /install/prescripts
+    - /tftpboot
+    - /tftpboot/xcat
+
+- name: Create the xcatd command link
+  ansible.builtin.file:
+    src: "{{ xcat_root }}/sbin/xcatd"
+    dest: /usr/sbin/xcatd
+    state: link
+    force: true
+
+- name: Configure the xCAT shell environment
+  ansible.builtin.copy:
+    dest: /etc/profile.d/xcat.sh
+    owner: root
+    group: root
+    mode: "0755"
+    content: |
+      export XCATROOT={{ xcat_root }}
+      export PATH=$XCATROOT/bin:$XCATROOT/sbin:$XCATROOT/share/xcat/tools:$PATH
+      export MANPATH=$XCATROOT/share/man:${MANPATH:-}
+      export PERL_BADLANG=0
+
+- name: Enable the xCAT Apache configuration
+  ansible.builtin.file:
+    src: /etc/apache2/conf-available/xcat.conf.apach24
+    dest: /etc/apache2/conf-enabled/xcat.conf
+    state: link
+    force: true
+
+- name: Enable required Apache modules
+  ansible.builtin.command:
+    argv:
+      - a2enmod
+      - "{{ item }}"
+  loop:
+    - cgi
+    - ssl
+
+- name: Initialize xCAT
+  ansible.builtin.command:
+    argv:
+      - "{{ xcat_root }}/sbin/xcatconfig"
+      - -i
+    creates: /etc/xcat/cfgloc
+  environment:
+    XCATROOT: "{{ xcat_root }}"
+    PERL_BADLANG: "0"
+
+- name: Restart Apache
+  ansible.builtin.systemd_service:
+    name: apache2
+    enabled: true
+    state: restarted
+
+- name: Start xcatd
+  ansible.builtin.systemd_service:
+    name: xcatd.service
+    enabled: true
+    state: started
+    daemon_reload: true
+
+- name: Download the xNBA RPM
+  ansible.builtin.get_url:
+    url: "{{ xcat_xnba_rpm_url }}"
+    dest: "{{ xcat_download_dir }}/{{ xcat_xnba_rpm_name }}"
+    owner: root
+    group: root
+    mode: "0644"
+
+- name: Download the syslinux-xcat RPM
+  ansible.builtin.get_url:
+    url: "{{ xcat_syslinux_rpm_url }}"
+    dest: "{{ xcat_download_dir }}/{{ xcat_syslinux_rpm_name }}"
+    owner: root
+    group: root
+    mode: "0644"
+
+- name: Create boot-file staging directories
+  ansible.builtin.file:
+    path: "{{ item }}"
+    state: directory
+    owner: root
+    group: root
+    mode: "0755"
+  loop:
+    - /tmp/xcat-xnba-stage
+    - /tmp/xcat-syslinux-stage
+
+- name: Extract the xNBA RPM
+  ansible.builtin.shell: >-
+    rpm2cpio "{{ xcat_download_dir }}/{{ xcat_xnba_rpm_name }}" |
+    cpio -idmu
+  args:
+    chdir: /tmp/xcat-xnba-stage
+    executable: /bin/bash
+    creates: /tmp/xcat-xnba-stage/tftpboot
+
+- name: Find the xNBA bootloaders
+  ansible.builtin.find:
+    paths: /tmp/xcat-xnba-stage
+    patterns:
+      - xnba.efi
+      - xnba.kpxe
+    recurse: true
+    file_type: file
+  register: xcat_xnba_bootloaders
+
+- name: Install the xNBA bootloaders
+  ansible.builtin.copy:
+    src: "{{ item.path }}"
+    dest: "/tftpboot/xcat/{{ item.path | basename }}"
+    remote_src: true
+    owner: root
+    group: root
+    mode: "0644"
+  loop: "{{ xcat_xnba_bootloaders.files }}"
+  loop_control:
+    label: "{{ item.path | basename }}"
+
+- name: Extract the syslinux-xcat RPM
+  ansible.builtin.shell: >-
+    rpm2cpio "{{ xcat_download_dir }}/{{ xcat_syslinux_rpm_name }}" |
+    cpio -idmu
+  args:
+    chdir: /tmp/xcat-syslinux-stage
+    executable: /bin/bash
+    creates: /tmp/xcat-syslinux-stage/opt
+
+- name: Install the syslinux-xcat files
+  ansible.builtin.command:
+    argv:
+      - rsync
+      - -a
+      - /tmp/xcat-syslinux-stage/opt/
+      - /opt/
+
+- name: Configure the TFTP root
+  ansible.builtin.copy:
+    dest: /etc/default/tftpd-hpa
+    owner: root
+    group: root
+    mode: "0644"
+    content: |
+      TFTP_USERNAME="tftp"
+      TFTP_DIRECTORY="/tftpboot"
+      TFTP_ADDRESS=":69"
+      TFTP_OPTIONS="--secure --pidfile /run/xcat-tftpd.pid"
+
+- name: Configure the ISC DHCP interface
+  ansible.builtin.copy:
+    dest: /etc/default/isc-dhcp-server
+    owner: root
+    group: root
+    mode: "0644"
+    content: |
+      INTERFACESv4="{{ xcat_pxe_interface }}"
+      INTERFACESv6=""
+
+- name: Configure the xCAT site object
+  ansible.builtin.command:
+    argv:
+      - "{{ xcat_root }}/bin/chdef"
+      - -t
+      - site
+      - clustersite
+      - "master={{ xcat_pxe_address }}"
+      - "nameservers={{ xcat_pxe_address }}"
+      - "domain={{ xcat_domain }}"
+      - "dhcpinterfaces={{ xcat_management_shortname }}|{{ xcat_pxe_interface }}"
+      - "dhcpomapialgorithm={{ xcat_dhcp_omapi_algorithm }}"
+      - "dhcpomapikeyname={{ xcat_dhcp_omapi_key_name }}"
+      - "dhcpomshellpath=/usr/bin/omshell"
+  environment: &xcat_environment
+    XCATROOT: "{{ xcat_root }}"
+    PATH: "{{ xcat_root }}/bin:{{ xcat_root }}/sbin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin"
+    PERL_BADLANG: "0"
+
+- name: Configure the default compute-node system account
+  ansible.builtin.command:
+    argv:
+      - "{{ xcat_root }}/sbin/chtab"
+      - key=system
+      - "passwd.username={{ xcat_system_username }}"
+      - "passwd.password={{ xcat_system_password }}"
+  environment: *xcat_environment
+  no_log: true
+
+- name: Check for the xCAT provisioning network
+  ansible.builtin.command:
+    argv:
+      - "{{ xcat_root }}/bin/lsdef"
+      - -t
+      - network
+      - -o
+      - "{{ xcat_network_object }}"
+  environment: *xcat_environment
+  register: xcat_network_status
+  changed_when: false
+  failed_when: false
+
+- name: Create the xCAT provisioning network
+  ansible.builtin.command:
+    argv:
+      - "{{ xcat_root }}/bin/mkdef"
+      - -t
+      - network
+      - -o
+      - "{{ xcat_network_object }}"
+      - "net={{ xcat_pxe_network }}"
+      - "mask={{ xcat_pxe_netmask }}"
+      - "mgtifname={{ xcat_pxe_interface }}"
+      - "gateway={{ xcat_pxe_address }}"
+      - "dhcpserver={{ xcat_pxe_address }}"
+      - "tftpserver={{ xcat_pxe_address }}"
+      - "nameservers={{ xcat_pxe_address }}"
+      - "domain={{ xcat_domain }}"
+      - "dynamicrange={{ xcat_dynamic_range_start }}-{{ xcat_dynamic_range_end }}"
+  environment: *xcat_environment
+  when: xcat_network_status.rc != 0
+
+- name: Update the xCAT provisioning network
+  ansible.builtin.command:
+    argv:
+      - "{{ xcat_root }}/bin/chdef"
+      - -t
+      - network
+      - -o
+      - "{{ xcat_network_object }}"
+      - "net={{ xcat_pxe_network }}"
+      - "mask={{ xcat_pxe_netmask }}"
+      - "mgtifname={{ xcat_pxe_interface }}"
+      - "gateway={{ xcat_pxe_address }}"
+      - "dhcpserver={{ xcat_pxe_address }}"
+      - "tftpserver={{ xcat_pxe_address }}"
+      - "nameservers={{ xcat_pxe_address }}"
+      - "domain={{ xcat_domain }}"
+      - "dynamicrange={{ xcat_dynamic_range_start }}-{{ xcat_dynamic_range_end }}"
+  environment: *xcat_environment
+  when: xcat_network_status.rc == 0
+
+- name: Generate the xCAT DNS configuration
+  ansible.builtin.command:
+    argv:
+      - "{{ xcat_root }}/sbin/makedns"
+      - -n
+  environment: *xcat_environment
+
+- name: Generate the xCAT DHCP configuration
+  ansible.builtin.command:
+    argv:
+      - "{{ xcat_root }}/sbin/makedhcp"
+      - -n
+  environment: *xcat_environment
+
+- name: Add defined xCAT nodes to DHCP
+  ansible.builtin.command:
+    argv:
+      - "{{ xcat_root }}/sbin/makedhcp"
+      - -a
+  environment: *xcat_environment
+
+- name: Enable the PXE services
+  ansible.builtin.systemd_service:
+    name: "{{ item }}"
+    enabled: true
+    state: restarted
+  loop:
+    - bind9
+    - isc-dhcp-server
+    - tftpd-hpa
+
+- name: Wait for the DHCP OMAPI service
+  ansible.builtin.wait_for:
+    host: 127.0.0.1
+    port: 7911
+    delay: 2
+    timeout: 30
+
+- name: Verify xcatd is active
+  ansible.builtin.command:
+    argv:
+      - systemctl
+      - is-active
+      - xcatd.service
+  changed_when: false
+
+- name: Display the xCAT network object
+  ansible.builtin.command:
+    argv:
+      - "{{ xcat_root }}/bin/lsdef"
+      - -t
+      - network
+      - -o
+      - "{{ xcat_network_object }}"
+  environment: *xcat_environment
+  changed_when: false

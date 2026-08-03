@@ -1,0 +1,63 @@
+# frozen_string_literal: true
+
+Vagrant.configure("2") do |config|
+  config.vm.define "xcatmn-ansible" do |xcatmn_ansible|
+    xcatmn_ansible.vm.box = "generic/ubuntu2204"
+
+    xcatmn_ansible.vm.network :public_network,
+      dev: "br-xcat",
+      mode: "bridge",
+      type: "bridge",
+      auto_config: false,
+      mac: "52:54:00:10:00:01"
+
+    xcatmn_ansible.vm.provider :libvirt do |libvirt|
+      libvirt.memory = 4096
+      libvirt.cpus = 2
+      libvirt.graphics_type = "spice"
+      libvirt.nic_model_type = "e1000e"
+    end
+
+    xcatmn_ansible.vm.provision "shell", inline: <<-SHELL
+        id -u xcatmn >/dev/null 2>&1 || useradd -m -s /bin/bash xcatmn
+        echo "xcatmn:1234" | chpasswd
+        usermod -aG sudo xcatmn
+        echo "xcatmn ALL=(ALL) NOPASSWD:ALL" > /etc/sudoers.d/xcatmn
+        chmod 0440 /etc/sudoers.d/xcatmn
+    SHELL
+
+    xcatmn_ansible.vm.provision "file",
+      source: "../requirements.yml",
+      destination: "/tmp/requirements.yml"
+    
+    xcatmn_ansible.vm.provision "file",
+      source: "../keys/xcatmn_ansible.pub",
+      destination: "/tmp/xcatmn_ansible.pub"
+    xcatmn_ansible.vm.provision "file",
+      source: "../xcat_management_node",
+      destination: "/tmp/xcat_management_node"
+    xcatmn_ansible.vm.provision "file",
+      source: "../playbook.yaml",
+      destination: "/tmp/playbook.yaml"
+    xcatmn_ansible.vm.provision "file",
+      source: "../inventory.ini",
+      destination: "/tmp/inventory.ini"
+    
+
+    xcatmn_ansible.vm.provision "shell", inline: <<-SHELL
+        mkdir -p /home/xcatmn/keys
+        mkdir -p /home/xcatmn/ansible
+        mkdir -p /home/xcatmn/ansible/xcat_management_node
+        cp /tmp/requirements.yml /home/xcatmn/ansible/requirements.yml
+        cp /tmp/xcatmn_ansible.pub /home/xcatmn/keys/xcatmn_ansible.pub
+        cp -a /tmp/xcat_management_node/. /home/xcatmn/ansible/xcat_management_node/
+        mv /tmp/playbook.yaml /home/xcatmn/ansible/playbook.yaml
+        mv /tmp/inventory.ini /home/xcatmn/ansible/inventory.ini
+        chown -R xcatmn:xcatmn /home/xcatmn
+    SHELL
+
+    
+    xcatmn_ansible.vm.provision "shell", path: "bootstrap.sh"
+
+  end
+end

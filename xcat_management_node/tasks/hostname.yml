@@ -1,0 +1,13 @@
+---
+- name: set hostname
+  ansible.builtin.hostname:
+    name: "{{ hostname }}"
+
+- name: Add the management node to hosts
+  ansible.builtin.lineinfile:
+    path: /etc/hosts
+    regexp: '.*xcatmn\.cluster\.local.*'
+    line: "{{ xcat_pxe_address }} {{ hostname }} {{ xcat_management_shortname }}"
+
+- name: verify hostname
+  ansible.builtin.command: hostname

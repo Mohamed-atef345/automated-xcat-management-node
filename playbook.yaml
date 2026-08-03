@@ -1,0 +1,8 @@
+---
+- name: Install xCAT from source
+  hosts: my_local_host
+  become: true
+  gather_facts: true
+
+  roles:
+    - xcat_management_node

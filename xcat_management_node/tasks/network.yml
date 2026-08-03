@@ -1,0 +1,22 @@
+---
+- name: configure the xCAT provisioning network
+  ansible.builtin.copy:
+    dest: "{{ xcat_netplan_file }}"
+    owner: root
+    group: root
+    mode: "0600"
+    content: |
+      network:
+        version: 2
+        renderer: networkd
+        ethernets:
+          {{ xcat_pxe_interface }}:
+            match:
+              macaddress: "{{ xcat_pxe_mac }}"
+            set-name: "{{ xcat_pxe_interface }}"
+            addresses:
+              - "{{ xcat_pxe_address }}/{{ xcat_pxe_prefix }}"
+            dhcp4: false
+            dhcp6: false
+            optional: true
+  notify: Apply Netplan
