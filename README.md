@@ -18,11 +18,11 @@ the deployment automated and reproducible.
 
 ## Network layout
 
-| System | Interface | Address | Purpose |
-| --- | --- | --- | --- |
-| Host | `br-xcat` | `10.10.0.254/24` | Host connection to the PXE network |
-| VM | `eth0` | Assigned by libvirt | Internet and Vagrant access |
-| VM | `xcatpxe` | `10.10.0.1/24` | xCAT provisioning network |
+| System | Interface | Address             | Purpose                            |
+| ------ | --------- | ------------------- | ---------------------------------- |
+| Host   | `br-xcat` | `10.10.0.254/24`    | Host connection to the PXE network |
+| VM     | `eth0`    | Assigned by libvirt | Internet and Vagrant access        |
+| VM     | `xcatpxe` | `10.10.0.1/24`      | xCAT provisioning network          |
 
 The PXE interface uses MAC address `52:54:00:10:00:01`. The xCAT DHCP range is
 `10.10.0.100-10.10.0.150`.
@@ -177,17 +177,3 @@ The `xcatmn` account can be accessed from the host using its private key.
 The VM is running with the libvirt provider.
 
 ![Running Vagrant VM](outputs/Screenshot%20From%202026-08-03%2015-43-33.png)
-
-## Notes and troubleshooting
-
-- Genesis images are intentionally excluded because they are unnecessary for
-  the base management node. They are required for Genesis-based discovery.
-- The `libvirt_ip_command` message is a harmless Vagrant/Fog compatibility
-  warning and does not affect the VM or xCAT.
-- The included passwords are lab values. Use Ansible Vault and strong
-  credentials outside an isolated environment.
-- If Vagrant cannot attach the PXE interface, verify that `br-xcat` is active.
-- If a download times out, run `vagrant provision xcatmn-ansible` again;
-  completed build stages are reused.
-- For service failures, inspect `journalctl -u xcatd`,
-  `journalctl -u isc-dhcp-server`, and `journalctl -u tftpd-hpa`.
